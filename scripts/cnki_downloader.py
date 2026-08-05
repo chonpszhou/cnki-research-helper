@@ -88,7 +88,13 @@ def get_search_results(tab: str = "") -> list:
     if not tab:
         tab = TAB_ID
 
-    # 先尝试 innerText 解析（兼容新版动态页面）
+    # 优先：新版动态页面的详情链接解析（可拿到 URL，支持下载）
+    papers = _get_results_by_links(tab)
+    if papers:
+        print(f"  ✅ 链接解析法成功: {len(papers)} 篇")
+        return papers
+
+    # 降级：innerText 解析（兼容新版动态页面，但拿不到 URL）
     papers = _get_results_by_text(tab)
     if papers:
         print(f"  ✅ innerText解析法成功: {len(papers)} 篇")
@@ -105,6 +111,46 @@ def get_search_results(tab: str = "") -> list:
     papers = _get_results_by_text(tab)
     if papers:
         return papers
+    return []
+
+
+def _get_results_by_links(tab: str) -> list:
+    """从新版动态页面直接提取详情链接与元数据（推荐路径）"""
+    js = r"""(function(){
+  var seen = {}, papers = [];
+  var as = Array.from(document.querySelectorAll(
+    'a[href*="kcms2/article/abstract"],a[href*="kcms2/detail/detail"],a[href*="kcms/detail/detail"]'
+  ));
+  for(var i = 0; i < as.length; i++){
+    var a = as[i];
+    var title = (a.innerText || '').trim();
+    if(title.length < 8) continue;   // 跳过序号等短链接
+    var href = a.href || '';
+    if(!href || seen[href]) continue;
+    seen[href] = true;
+    var box = a.closest('li,tr,div') || a.parentElement;
+    var text = (box ? box.innerText : '').replace(/\s+/g, ' ');
+    var after = text.slice(text.indexOf(title) + title.length).trim();
+    var toks = after.split(' ').filter(function(t){ return t.length > 0; });
+    var di = -1;
+    for(var k = 0; k < toks.length; k++){
+      if(/^20\d{2}[-/]?\d{0,2}[-/]?\d{0,2}/.test(toks[k])){ di = k; break; }
+    }
+    var date = di >= 0 ? toks[di] : '';
+    var dbtype = di >= 0 && toks[di + 1] ? toks[di + 1] : '';
+    var source = di >= 1 ? toks[di - 1] : '';
+    var author = di >= 2 ? toks[di - 2] : '';
+    papers.push({title: title, url: href, author: author, source: source, year: date, dbtype: dbtype});
+  }
+  return JSON.stringify(papers.slice(0, 30));
+})()"""
+    result = cdp_eval(js, tab, timeout=25)
+    try:
+        data = json.loads(result)
+        if isinstance(data, list) and len(data) > 0:
+            return data
+    except Exception:
+        pass
     return []
 
 
@@ -212,7 +258,7 @@ def extract_pdf_url(detail_url: str, tab: str = "") -> str:
     ok = navigate(detail_url, tab)
     if not ok:
         return None
-    time.sleep(5)
+    time.sleep(6)
 
     # 检测安全验证
     title = cdp_eval("document.title", tab)
@@ -220,21 +266,31 @@ def extract_pdf_url(detail_url: str, tab: str = "") -> str:
         print(f"    ⚠️ 安全验证拦截")
         return None
 
-    # 提取 a.cnki.net PDF URL
-    js_escape = quote(
-        r"""(function(){
-  var html = document.body.innerHTML;
-  var m = html.match(/a\.cnki\.net\/gw\/api\/get\/pdf\/[^\s"']+/g);
-  var pdfs = (m||[]).filter(function(u){return u.toLowerCase().includes('.pdf');});
-  if(pdfs.length > 0) return pdfs[0];
-  return null;
+    # 优先走页面上的"PDF下载"按钮（由浏览器带登录态与来源信息发起）
+    js_pdfbtn = r"""(function(){
+  var a = document.getElementById('pdfDown');
+  if(!a) a = Array.from(document.querySelectorAll('a')).find(function(x){
+    return (x.innerText || '').replace(/\s+/g,'') === 'PDF下载';
+  });
+  return a && a.href ? a.href : '';
 })()"""
-    )
-    result = cdp_eval(js_escape[:200], tab)  # type: ignore
+    btn_url = cdp_eval(js_pdfbtn, tab)
+    if btn_url and btn_url.startswith("http"):
+        go = "window.location.href='" + btn_url.replace("'", "\\'") + "'; 'nav'"
+        cdp_eval(go, tab)
+        time.sleep(7)
+        final_url = cdp_eval("location.href", tab) or ""
+        if "htmlread" in final_url or "ErrorMsg" in final_url:
+            print(f"    ⚠️ 需机构权益/付费，无法下载全文")
+            return None
+        if final_url.startswith("http"):
+            if ".pdf" in final_url or "get/pdf" in final_url:
+                return final_url
+            print(f"    ⚠️ 已触发下载但无法取得直链（可能为付费文章）")
+            return None
 
-    # 如果上面的方式失败，尝试备选方法
-    if not result or result == "null":
-        js2 = r"""(function(){
+    # 兜底：页面中的 a.cnki.net 公开 PDF 链接（仅限明确为本文的链接，使用前请复核）
+    js2 = r"""(function(){
   var btns = document.querySelectorAll('a[onclick*="pdf"],a[href*="a.cnki.net"]');
   for(var b of btns){
     var h = b.href || b.getAttribute('onclick') || '';
@@ -242,8 +298,7 @@ def extract_pdf_url(detail_url: str, tab: str = "") -> str:
   }
   return null;
 })()"""
-        result = cdp_eval(js2, tab)
-
+    result = cdp_eval(js2, tab)
     if result and result != "null" and result.startswith("http"):
         return result
     return None
@@ -265,6 +320,28 @@ def download_pdf(pdf_url: str, save_path: str) -> bool:
             with open(save_path, "rb") as f:
                 return f.read(5) == b"%PDF-"
     return False
+
+
+def extract_abstract(detail_url: str, tab: str = "") -> str:
+    """
+    访问论文详情页，提取摘要文本（个人账号可用，无需机构权益）
+    返回: 摘要文本或空字符串
+    """
+    if not tab:
+        tab = TAB_ID
+    ok = navigate(detail_url, tab)
+    if not ok:
+        return ""
+    time.sleep(6)
+    js = r"""(function(){
+  var el = document.querySelector('.abstract-text, .abstractText, dd.abstract');
+  if(el) return (el.innerText || '').replace(/\s+/g, ' ').slice(0, 800);
+  var html = document.body ? document.body.innerHTML : '';
+  var m = html.match(/摘要[\s\S]{0,40}?<[^>]+>([^<]{30,600})/);
+  if(m) return m[1].replace(/\s+/g, ' ').slice(0, 800);
+  return '';
+})()"""
+    return cdp_eval(js, tab, timeout=25) or ""
 
 
 def next_page(tab: str = "") -> bool:
@@ -300,6 +377,8 @@ def main():
                         help="论文类型: all/journal/newspaper（默认: all）")
     parser.add_argument("--skip-pdf", action="store_true",
                         help="仅提取URL，不下载PDF")
+    parser.add_argument("--abstracts", action="store_true",
+                        help="采集摘要并保存为Markdown笔记（个人账号可用，无需机构权益）")
     args = parser.parse_args()
 
     global TAB_ID
@@ -356,6 +435,29 @@ def main():
     with open(url_list_path, "w", encoding="utf-8") as f:
         json.dump(all_papers, f, ensure_ascii=False, indent=2)
     print(f"URL列表已保存: {url_list_path}")
+
+    if args.abstracts:
+        print(f"\n--- 开始采集摘要 ---")
+        for i, paper in enumerate(all_papers, 1):
+            print(f"[{i}/{len(all_papers)}] {paper['title'][:40]}")
+            ab = extract_abstract(paper["url"], TAB_ID)
+            paper["abstract"] = ab
+            time.sleep(1)
+
+        notes_path = os.path.join(SAVE_DIR, f"abstracts_{int(time.time())}.md")
+        with open(notes_path, "w", encoding="utf-8") as f:
+            f.write("# 知网文献摘要笔记\n\n")
+            f.write(f"> 采集时间：{time.strftime('%Y-%m-%d %H:%M')}；个人账号模式（无机构权益，全文需另行获取）\n\n")
+            for i, paper in enumerate(all_papers, 1):
+                f.write(f"## {i}. {paper['title']}\n\n")
+                f.write(f"- 作者：{paper.get('author', '')}\n")
+                f.write(f"- 来源：{paper.get('source', '')}\n")
+                f.write(f"- 日期：{paper.get('year', '')}\n")
+                f.write(f"- 类型：{paper.get('dbtype', '')}\n")
+                f.write(f"- 链接：{paper.get('url', '')}\n\n")
+                f.write(f"**摘要：** {paper.get('abstract', '') or '（未提取到摘要）'}\n\n---\n\n")
+        print(f"\n摘要笔记已保存: {notes_path}")
+        return
 
     if args.skip_pdf:
         print("\n✅ 完成（skip-pdf模式）")
