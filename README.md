@@ -1,3 +1,5 @@
+
+
 <!-- CNKI研究助手 - 让人人都能批量下论文 -->
 
 <div align="center">
@@ -319,7 +321,7 @@ curl 下载 PDF（无需认证，完全公开）
 > 确保已运行 `./start.sh`，且 `curl http://localhost:8080/health` 返回正常。
 
 **Q: API 端口被占用**
-> `./start.sh --port 8081` 使用其他端口
+> `./start.sh 8081` 使用其他端口
 
 **Q: Cookie多久过期？**
 > 约30天。过期的Cookie需要重新登录 Chrome。
