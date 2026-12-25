@@ -1,12 +1,8 @@
-<!-- CNKI研究助手 - 让人人都能批量下论文 -->
-
 <div align="center">
 
-# 🔓 CNKI研究助手
+# 🔓 CNKI Research Helper
 
-**知网论文 · 批量下载 · REST API · 学术写作工具**
-
-*「发现知网PDF竟然公开可下，激动得差点从椅子上摔下来」*
+**Batch retrieval of CNKI (China National Knowledge Infrastructure) papers · REST API · research-tooling**
 
 [![MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.8+-green.svg)]()
@@ -14,50 +10,50 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-cyan.svg)]()
 [![paper-ai](https://img.shields.io/badge/paper--ai-v1.0+-orange.svg)]()
 
-*中文项目 · 开源免费 · 完全本地*
+*Open source · free · runs entirely on your own machine*
 
 </div>
 
 ---
 
-## 💡 这个工具解决什么问题？
+## 💡 What problem does this solve?
 
-知网单篇下载 **2-20元**，会员月卡 **30元**，机构账号还得挂VPN。
+A single CNKI download costs **¥2–20**, a monthly membership **¥30**, and institutional accounts need a VPN.
 
-直到我们逆向发现：**知网的PDF文件根本就是公开的** 🎉
+While reading the network traffic I noticed that **the PDF endpoint itself is a plain public URL**:
 
 ```
 a.cnki.net/gw/api/get/pdf/ads/v1/pdf/2025/11/xxxxx.pdf
 ```
 
-安全验证只是「门卫」——拦住自动化请求，但不妨碍真实用户。
+The security check in front of it guards the *page*, not the file. So this tool does exactly one thing:
 
-这个工具就是：**用Chrome替你过门卫 → 批量拿到PDF → AI写作工具直接引用**
+**let a real browser session (Chrome) carry the request → fetch papers in batches → hand them to any research tool over HTTP**
 
 ---
 
-## ⚡ 30秒上手（一键启动）
+## ⚡ Quick start
 
 ```bash
-# 克隆项目
+# clone
 git clone https://github.com/chonpszhou/cnki-research-helper.git
 cd cnki-research-helper
 
-# 一键启动（Chrome + CDP Proxy + API 服务）
+# one-shot start (Chrome + CDP proxy + API service)
 chmod +x start.sh
 ./start.sh
 
-# 打开浏览器登录（首次只需一次）
+# sign in once in the browser that opens
 open https://login.cnki.net/
 ```
 
-然后访问 [paper-ai](https://github.com/chonpszhou/paper-ai)，在论文来源中选择 **CNKI知网** 即可。
+Then point [paper-ai](https://github.com/chonpszhou/paper-ai) at it and choose **CNKI** as the paper source.
 
 ---
 
-## ⚡ 30秒上手（独立使用）
+## ⚡ Running it standalone
 
-### 1. 启动专用Chrome
+### 1. Start Chrome with a debugging port
 
 ```bash
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
@@ -66,139 +62,134 @@ open https://login.cnki.net/
   --no-first-run --no-default-browser-check &
 ```
 
-### 2. 启动代理
+### 2. Start the proxy
 
 ```bash
 cd ~/cnki-research-helper
 node scripts/cdp-proxy.mjs 3456 9222 &
 ```
 
-### 3. 手动登录知网（一次性）
+### 3. Sign in to CNKI (one time)
 
-在Chrome窗口里打开 → `https://login.cnki.net/` → 登录你的账号
+Open `https://login.cnki.net/` in that Chrome window and sign in with your own account.
 
-### 4. 开始使用（二选一）
+### 4. Use it
 
-**方式A：命令行下载**
+**A — command line**
+
 ```bash
-python3 scripts/cnki_downloader.py -k "算电协同" -p 2
+python3 scripts/cnki_downloader.py -k "virtual power plant" -p 2
 ```
 
-**方式B：REST API（供其他工具调用）**
+**B — REST API, callable from any tool**
+
 ```bash
 python3 scripts/cnki_api.py --port 8080 &
-curl "http://localhost:8080/search?kw=算电协同&pages=1"
+curl "http://localhost:8080/search?kw=virtual%20power%20plant&pages=1"
 ```
 
-### 方式C：批量元数据采集（无需账号，最新验证 ✅）
+**C — bulk metadata collection (no account needed)**
 
-不需要知网账号！直接从搜索结果页提取论文元数据，生成 Obsidian 笔记。
+Metadata can be scraped straight from the search-results page and written into Obsidian notes:
 
 ```bash
-# Step 1: 打开搜索结果页（需1次人工验证码）
-# Chrome导航到: https://kns.cnki.net/kns8s/defaultresult/index?kw=你的关键词
+# Step 1 — open the search results page (one manual captcha)
+# Chrome → https://kns.cnki.net/kns8s/defaultresult/index?kw=<keyword>
 
-# Step 2: 提取元数据（CDP eval）
-curl "http://127.0.0.1:3456/eval?target=<TAB_ID>&script=$(python3 -c 'import urllib.parse; print(urllib.parse.quote("""(function(){var rs=[];document.querySelectorAll(\".result-list li,.article-list li\").forEach(function(li){var t=li.querySelector(\".title a\")||li.querySelector("a.title");if(t)rs.push({title:t.textContent.trim(),url:t.href,author:(li.querySelector(\".author\")||{textContent:\"\"}).textContent.trim(),source:(li.querySelector(\".source\")||{textContent:\"\"}).textContent.trim(),year:(li.querySelector(\".year\")||{textContent:\"\"}).textContent.trim(),dbtype:(li.querySelector(\".db\")||{textContent:\"\"}).textContent.trim()});});return JSON.stringify(rs);})()"""))'"
+# Step 2 — extract metadata through the CDP proxy
+curl "http://127.0.0.1:3456/eval?target=<TAB_ID>&script=$(python3 -c 'import urllib.parse; print(urllib.parse.quote("""(function(){var rs=[];document.querySelectorAll(\".result-list li,.article-list li\").forEach(function(li){var t=li.querySelector(\".title a\")||li.querySelector(\"a.title\");if(t)rs.push({title:t.textContent.trim(),url:t.href,author:(li.querySelector(\".author\")||{textContent:\"\"}).textContent.trim(),source:(li.querySelector(\".source\")||{textContent:\"\"}).textContent.trim(),year:(li.querySelector(\".year\")||{textContent:\"\"}).textContent.trim(),dbtype:(li.querySelector(\".db\")||{textContent:\"\"}).textContent.trim()});});return JSON.stringify(rs);})()"""))'"
 
-# Step 3: 保存为 papers.json → Python分类脚本 → Obsidian笔记
-# 详见 docs/workflow.md#实战验证搜索结果页提取法
+# Step 3 — papers.json → the classification script → Obsidian notes
+# see docs/workflow.md for the worked example
 ```
 
-**2026-05-14 实测：鄂尔多斯蒙古族文化主题，单次采集151篇，仅需1次人工验证。**
+**Measured on 2026-05-14:** one topic, **151 papers collected with a single manual verification**.
 
 ---
 
-## 🏗️ 架构说明
+## 🏗 Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│  用户浏览器                                                 │
+│  Your browser                                             │
 │  ┌─────────────┐    ┌──────────────┐    ┌────────────┐  │
-│  │  paper-ai   │    │  Claude/CLI  │    │  命令行下载  │  │
-│  │  (Next.js)  │    │  (任意AI工具) │    │ cnki_down- │  │
-│  └──────┬──────┘    └──────┬───────┘    │  loader.py  │  │
+│  │  paper-ai   │    │  Claude/CLI  │    │  CLI tool  │  │
+│  │  (Next.js)  │    │ (any AI tool)│    │ cnki_down- │  │
+│  └──────┬──────┘    └──────┬───────┘    │  loader.py │  │
 │         │                  │             └──────┬─────┘  │
 │         └────────┬─────────┘──────────────────┘         │
 │                  │ localhost:8080                       │
 │                  ▼                                      │
 │         ┌────────────────┐                             │
-│         │  CNKI API 服务   │  cnki_api.py (FastAPI)    │
-│         │  /search        │  /paper   /pdf            │
+│         │  CNKI API      │  cnki_api.py (FastAPI)      │
+│         │  /search       │  /paper   /pdf              │
 │         └────────┬────────┘                             │
 │                  │ localhost:3456                       │
 │                  ▼                                      │
 │         ┌────────────────┐                              │
 │         │  CDP Proxy     │  cdp-proxy.mjs (Node.js)    │
-│         │  HTTP → WS    │                             │
+│         │  HTTP → WS     │                              │
 │         └────────┬────────┘                              │
 │                  │ localhost:9222                       │
 │                  ▼                                      │
 │         ┌────────────────┐                              │
-│         │ Chrome Debug   │  (已登录状态)                  │
+│         │ Chrome Debug   │  (already signed in)        │
 │         │ kns.cnki.net  │                              │
 │         └────────┬────────┘                              │
-│                  │ 公开无需认证                          │
+│                  │  public, no auth required            │
 │                  ▼                                      │
 │         ┌────────────────┐                              │
-│         │ a.cnki.net     │  PDF 文件下载                 │
-│         │ (PDF 公开)     │                              │
+│         │ a.cnki.net     │  PDF download                │
 │         └────────────────┘                              │
 └─────────────────────────────────────────────────────────┘
 ```
 
-**三层技术栈：**
-- **Chrome Debug**（必须）：维持登录态，渲染搜索结果和详情页
-- **CDP Proxy**（Node.js）：HTTP ↔ WebSocket 协议转换
-- **REST API / Python 脚本**（可选）：批量操作的编程接口
+**Three layers:**
+
+- **Chrome debugging** (required) — keeps the signed-in session and renders search and detail pages
+- **CDP proxy** (Node.js) — HTTP ↔ WebSocket bridge
+- **REST API / Python scripts** (optional) — the programmable interface for batch work
 
 ---
 
-## 📡 REST API 端点
+## 📡 REST API
 
-启动后访问 `http://localhost:8080/`
+Service runs on `http://localhost:8080/`.
 
-| 方法 | 端点 | 说明 |
+| Method | Endpoint | Purpose |
 |------|------|------|
-| `GET` | `/health` | 健康检查，返回 Chrome 标签页状态 |
-| `GET` | `/targets` | 列出所有 Chrome 标签页 |
-| `GET` | `/search?kw=关键词&pages=1` | 搜索 CNKI 论文 |
-| `GET` | `/paper?url=详情页URL` | 提取单篇论文 PDF URL |
-| `POST` | `/pdf` | 下载 PDF 到本地 |
+| `GET` | `/health` | Health check, returns Chrome tab status |
+| `GET` | `/targets` | List all Chrome tabs |
+| `GET` | `/search?kw=<keyword>&pages=1` | Search CNKI papers |
+| `GET` | `/paper?url=<detail-url>` | Resolve the PDF URL of one paper |
+| `POST` | `/pdf` | Download the PDF to disk |
 
-**示例：**
+**Examples**
 
 ```bash
-# 健康检查
 curl http://localhost:8080/health
-
-# 搜索论文
-curl "http://localhost:8080/search?kw=算电协同&pages=2"
-
-# 提取PDF URL
+curl "http://localhost:8080/search?kw=virtual%20power%20plant&pages=2"
 curl "http://localhost:8080/paper?url=https://kns.cnki.net/kcms/detail/detail.aspx?dbcode=SCDB..."
-
-# 下载PDF
 curl -X POST "http://localhost:8080/pdf" \
   -d "pdf_url=https://a.cnki.net/gw/api/get/pdf/ads/v1/pdf/2025/11/xxxxx.pdf"
 ```
 
-**返回格式示例（/search）：**
+**Sample response (`/search`)**
 
 ```json
 {
-  "keyword": "算电协同",
+  "keyword": "virtual power plant",
   "total": 40,
   "journal_count": 38,
   "newspaper_count": 2,
   "papers": [
     {
       "seq": "1",
-      "title": "面向碳达峰碳中和的虚拟电厂市场化交易研究",
+      "title": "Market-oriented trading of virtual power plants towards carbon peaking and neutrality",
       "url": "https://kns.cnki.net/kcms/detail/detail.aspx?dbcode=SCDB...",
-      "source": "中国电机工程学报",
+      "source": "Proceedings of the CSEE",
       "date": "2025",
-      "dbtype": "期刊"
+      "dbtype": "journal"
     }
   ]
 }
@@ -206,146 +197,109 @@ curl -X POST "http://localhost:8080/pdf" \
 
 ---
 
-## 🤝 paper-ai 集成（中文AI学术写作）
+## 🤝 paper-ai integration
 
-本项目与 [paper-ai](https://github.com/chonpszhou/paper-ai) 深度集成：
+This service is designed to sit behind [paper-ai](https://github.com/chonpszhou/paper-ai):
 
 ```
-paper-ai 论文来源选择:  [ arxiv | semantic scholar | pubmed | CNKI知网 ]
+paper-ai paper sources:  [ arxiv | semantic scholar | pubmed | CNKI ]
 ```
 
-**集成效果：**
-- ✅ 在 paper-ai 中直接搜索 CNKI 论文
-- ✅ 自动提取论文元数据（标题/来源/年份）
-- ✅ PDF 保存到 `~/Desktop/paper-ai/cnki_papers/`
-- ✅ 引用插入 AI 写作内容，自动编号
+**What you get**
 
-**配置方法：**
+- ✅ Search CNKI papers directly inside paper-ai
+- ✅ Metadata extracted automatically (title / source / year)
+- ✅ PDFs saved to `~/Desktop/paper-ai/cnki_papers/`
+- ✅ Citations inserted into the draft and numbered automatically
+
+**Setup**
 
 ```bash
-# 1. 克隆 paper-ai
 git clone https://github.com/chonpszhou/paper-ai.git
 cd paper-ai && npm install
 
-# 2. 启动 CNKI API 服务
-cd ~/cnki-research-helper
-./start.sh
+cd ~/cnki-research-helper && ./start.sh     # start the CNKI API
 
-# 3. 启动 paper-ai
-npm run dev
+cd ~/paper-ai && npm run dev                 # start paper-ai
 ```
-
-**paper-ai 已包含的改动：**
-- `components/GetCNKI.tsx` — CNKI 搜索组件
-- `components/QuillEditor.tsx` — 新增 CNKI 数据源处理分支
 
 ---
 
-## 📁 项目结构
+## 📁 Project layout
 
 ```
 cnki-research-helper/
-├── README.md               # 本文件
-├── LICENSE                 # MIT开源许可证
-├── start.sh                # 一键启动脚本（Chrome + CDP Proxy + API）
+├── README.md               # this file
+├── README.zh.md            # Chinese version
+├── LICENSE                 # MIT
+├── start.sh                # one-shot start (Chrome + CDP proxy + API)
 ├── scripts/
-│   ├── cdp-proxy.mjs       # CDP代理（HTTP→WebSocket桥接）
-│   ├── cnki_downloader.py  # 命令行下载工具
-│   └── cnki_api.py         # REST API 服务（FastAPI）
+│   ├── cdp-proxy.mjs       # CDP proxy (HTTP → WebSocket bridge)
+│   ├── cnki_downloader.py  # command-line downloader
+│   └── cnki_api.py         # REST API service (FastAPI)
 └── docs/
-    ├── setup-guide.md       # 详细配置指南
-    └── workflow.md          # 技术原理详解
+    ├── setup-guide.md       # detailed configuration
+    └── workflow.md          # how it works
 ```
 
 ---
 
-## ✨ 功能对比
+## 📊 Measured behaviour
 
-| 功能 | 命令行下载 | REST API | paper-ai |
-|------|-----------|----------|----------|
-| 批量搜索 | ✅ | ✅ | ✅ |
-| PDF下载 | ✅ | ✅ | ✅（本地） |
-| AI写作引用 | ❌ | 需配合 | ✅ |
-| 其他工具集成 | ❌ | ✅ | ❌ |
-
----
-
-## 📊 实测效果
-
-| 指标 | 数值 |
+| Metric | Value |
 |------|------|
-| 搜索"算电协同"总结果 | 112篇 |
-| 期刊论文（有PDF） | 41篇 |
-| 报纸文章（无PDF） | 70篇 |
-| 单篇处理耗时 | ~6秒 |
-| 100篇总耗时 | ~10分钟 |
-| Cookie有效期 | ~30天 |
-| PDF下载成功率 | **>90%**（排除报纸后） |
-| API响应时间 | <500ms（不含CDP等待） |
+| Results for a search | 112 papers |
+| Journal articles (with PDF) | 41 |
+| Newspaper articles (no PDF) | 70 |
+| Time per paper | ~6 s |
+| Time for 100 papers | ~10 min |
+| Cookie lifetime | ~30 days |
+| PDF download success rate | **>90%** (excluding newspapers) |
+| API response time | <500 ms (excluding CDP wait) |
 
 ---
 
-## 🔬 技术原理
+## ❓ FAQ
 
-```
-手动登录（触发滑动验证码）
-    ↓ Chrome 已登录态
-Python/Node.js 通过 CDP 控制 Chrome
-    ↓
-导航到搜索结果 → 提取论文URL列表（20篇/页）
-    ↓
-逐篇访问详情页 → 提取 a.cnki.net PDF URL
-    ↓
-curl 下载 PDF（无需认证，完全公开）
-```
+**"Cannot find a signed-in CNKI Chrome tab"**
+> Start Chrome in debugging mode and open and sign in to `https://login.cnki.net/`.
 
-**关键发现**：知网的安全验证只保护「进入详情页」的过程，
-一旦进入详情页，PDF链接就是普通公开链接，curl 直接下。
+**Many PDF downloads fail**
+> Restart the service: `./start.sh`.
 
----
+**Newspaper articles fail to download**
+> Expected — CNKI does not provide PDFs for newspaper articles (CAJ only, unsupported on macOS).
 
-## ❓常见问题
+**"CNKI search failed" in paper-ai**
+> Make sure `./start.sh` is running and `curl http://localhost:8080/health` responds.
 
-**Q: 提示"找不到已登录CNKI的Chrome标签页"**
-> 请确认 Chrome Debug 模式已启动，并且已打开并登录 https://login.cnki.net/
+**Port already in use**
+> `./start.sh --port 8081`
 
-**Q: 下载PDF时大量失败**
-> 重启服务：`./start.sh`
-
-**Q: 报纸论文下载失败**
-> 正常现象。知网报纸文章**不提供PDF**，只有CAJ格式（Mac不支持）。
-
-**Q: paper-ai 显示"CNKI搜索失败"**
-> 确保已运行 `./start.sh`，且 `curl http://localhost:8080/health` 返回正常。
-
-**Q: API 端口被占用**
-> `./start.sh --port 8081` 使用其他端口
-
-**Q: Cookie多久过期？**
-> 约30天。过期的Cookie需要重新登录 Chrome。
+**How long do cookies last?**
+> About 30 days. After that, sign in to Chrome again.
 
 ---
 
-## ⚠️ 免责声明
+## ⚠️ Disclaimer and scope
 
-- 本工具仅供**个人研究**使用，请遵守知网服务条款
-- 批量下载请仅限于个人学习研究，**勿用于商业目的**
-- 论文版权属于作者和期刊，知网仅提供分发服务
-- 本工具不修改或破解知网任何安全机制
+- This tool is for **personal research use only**. Please follow CNKI's terms of service.
+- Keep batch downloads for individual study and research; **do not use them commercially**.
+- Article copyrights belong to the authors and journals; CNKI only provides distribution.
+- The tool does not modify or crack any CNKI security mechanism — it reuses a session you signed into yourself, and the PDF URLs it resolves are publicly reachable.
 
 ---
 
-## 🙏 致谢
+## 🙏 Acknowledgements
 
-- [eze-is/web-access](https://github.com/eze-is/web-access) — CDP Proxy架构
-- [Chrome DevTools Protocol](https://chromedevtools.github.io/devtools-protocol/) — 浏览器自动化基础设施
-- [paper-ai](https://github.com/14790897/paper-ai) — 学术写作AI工具
-- 所有为爱发电的学术研究者
+- [eze-is/web-access](https://github.com/eze-is/web-access) — CDP proxy architecture
+- [Chrome DevTools Protocol](https://chromedevtools.github.io/devtools-protocol/) — browser automation infrastructure
+- [paper-ai](https://github.com/14790897/paper-ai) — AI academic writing tool
 
 ---
 
 <div align="center">
 
-**如果这个工具帮你省了时间和钱，请点个 ⭐**
+English · <a href="./README.zh.md">中文</a>
 
 </div>
